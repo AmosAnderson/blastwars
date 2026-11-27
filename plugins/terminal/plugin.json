@@ -1,0 +1,6 @@
+{
+  "type": "enginePlugin",
+  "name": "Blast Wars trading terminal",
+  "version": "1.0.0",
+  "description": "Cartridge-native market, subway, ledger and pixel display."
+}

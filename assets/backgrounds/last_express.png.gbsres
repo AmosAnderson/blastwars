@@ -1,0 +1,13 @@
+{
+  "_resourceType": "background",
+  "id": "0a77da16-29bb-58b6-8e31-e5b38dfe25eb",
+  "name": "Last Express",
+  "symbol": "bg_last_express",
+  "tileColors": "",
+  "filename": "last_express.png",
+  "width": 20,
+  "height": 18,
+  "imageWidth": 160,
+  "imageHeight": 144,
+  "autoColor": true
+}

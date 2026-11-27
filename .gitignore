@@ -1,0 +1,6 @@
+.DS_Store
+__pycache__/
+*.sav
+/save-states/
+/artifacts/
+/build/web/.codex-web-build.json
