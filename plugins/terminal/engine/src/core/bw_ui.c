@@ -202,11 +202,22 @@ static void incident(void) {
     feedback(16); centered(17,"A CHOOSE",TEAL);
 }
 static void bulletin(void) {
-    header("STREET WIRE"); strip(5,"DISPATCH"); centered(8,messages[notice],AMBER);
+    header("STREET WIRE");
+    centered(16,"A  TO MARKET",PAPER);
+    if (run.incident == FOUND) {
+        const char *name = goods[run.special];
+        uint8_t x = (20 - 3 - strlen(name)) / 2;
+        strip(5,"SUBWAY FIND");
+        centered(8,"UNDER YOUR SEAT...",PAPER);
+        cell(x,10,'+',AMBER); number(x+2,10,run.found_count,AMBER,0,0);
+        label(x+3,10,name,AMBER);
+        centered(12,"ADDED TO YOUR COAT",TEAL);
+        return;
+    }
+    strip(5,"DISPATCH"); centered(8,messages[notice],AMBER);
     if (notice==SEIZED) { centered(10,"HALF YOUR GOODS",PAPER); centered(11,"AND 20% CASH GONE.",PAPER); }
     else if (notice==WOUNDED) metric(10,"HEALTH LEFT",run.health,0);
     else centered(11,"THE TRAIN ROLLS ON.",TEAL);
-    centered(16,"A  TO MARKET",PAPER);
 }
 static const char * const guide_text[][8] = {
     {"BUY AT A LOW QUOTE.","RIDE TO A NEW STOP.","SELL AT A HIGH ONE.","","A OPENS AN ORDER.","L/R SETS EACH UNIT.","U/D CHANGES BY TEN.","SELECT SETS THE MAX."},

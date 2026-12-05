@@ -38,6 +38,11 @@ static void quotes(void) {
     }
 }
 static void market(void) { page = MARKET; cursor = item; }
+static void show_stop(void) {
+    if (!run.pending) { market(); return; }
+    cursor = 0;
+    page = run.incident == FOUND ? BULLETIN : ENCOUNTER;
+}
 static void begin(void) {
     int32_t best = run.best;
     uint8_t has_best = run.best_set;
@@ -80,6 +85,8 @@ static void arrive(uint8_t destination) {
         run.incident = FOUND; run.found_count = 2 + roll(5);
         if (run.found_count > space) run.found_count = space;
         run.held[run.special] += run.found_count;
+        /* Save the goods with the unread bulletin. Resuming only shows it. */
+        run.pending = 1;
     }
     item = cursor = selling = notice = 0;
     run.closed = 0;
@@ -87,8 +94,7 @@ static void arrive(uint8_t destination) {
         uint8_t off = roll(GOODS);
         if (off != run.special) run.closed = 1u << off;
     }
-    if (run.pending) page = ENCOUNTER;
-    else market();
+    show_stop();
     bw_store(); bw_sound(RIDE);
 }
 static void adjust(uint8_t k, uint16_t step) {
@@ -199,8 +205,7 @@ static void input(uint8_t k) {
         else if ((k & J_B) && run.active) page = RESTART;
         else if (k & (J_START | J_A)) {
             if (!run.active) page = BRIEF;
-            else if (run.pending) { page = ENCOUNTER; cursor = 0; }
-            else market();
+            else show_stop();
             bw_sound(INTRO_CHIME);
         }
         break;
@@ -281,7 +286,10 @@ static void input(uint8_t k) {
         else pick(k, count);
         break;
     case BULLETIN:
-        if (k & (J_A | J_B | J_START)) { market(); notice = NONE; }
+        if (k & (J_A | J_B | J_START)) {
+            if (run.pending) { run.pending = 0; bw_store(); }
+            market(); notice = NONE;
+        }
         break;
     case GUIDE:
         if (k & J_B) page = guide_return;
