@@ -24,7 +24,7 @@ def planar(pixels):
 
 def pack(name):
     im = Image.open(ROOT / "art" / (name + ".png"))
-    assert im.mode == "P" and im.width == 160 and im.height % 8 == 0
+    assert im.mode == "P" and im.size == (160, 144 if name == "title" else 32)
     unique, tiles, attrs, patterns = {}, [], [], []
     count = 0
     for y in range(0, im.height, 8):
@@ -43,7 +43,8 @@ def pack(name):
             tile, flags = unique[raw]
             tiles.append(tile)
             attrs.append(8 | flags | (4 + families.pop()))
-    assert count < 256, (name, count)
+    # Bank 1 holds the poster. Bank 0 keeps two skyline slots after the font.
+    assert count <= (255 if name == "title" else 78), (name, count)
     return (array("patterns", patterns) + array("map", tiles) + array("attrs", attrs)
             + f"void art_{name}(uint8_t y, uint8_t reload) BANKED {{\n"
             + f"    bw_picture(y, {im.height // 8}, {count}, patterns, map, attrs, reload);\n}}\n")

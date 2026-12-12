@@ -6,6 +6,9 @@
 Run run;
 uint8_t page, cursor, selling, item, account, notice, guide_sheet, guide_return, taking, stash_item;
 uint32_t amount, limit;
+uint32_t cash_step, seized_cash;
+uint8_t seized_units, had_best;
+int32_t prior_best;
 static uint16_t idle_seed;
 static const uint16_t floor_price[] = {100, 10, 300, 750, 4500, 15000};
 static const uint16_t price_span[] = {551, 51, 601, 1851, 6201, 13501};
@@ -38,8 +41,19 @@ static void quotes(void) {
     }
 }
 static void market(void) { page = MARKET; cursor = item; }
+static uint8_t forfeited(uint8_t held) { return held - held / 2; }
+static void seizure_preview(void) {
+    seized_units = 0;
+    for (uint8_t i = 0; i != GOODS; ++i) seized_units += forfeited(run.held[i]);
+    seized_cash = run.cash / 5;
+}
 static void show_stop(void) {
+    /* Older saves can have an unresolved offer at the end of the line. */
+    if (run.day == DAYS && (run.incident == TAILOR || run.incident == DEALER)) {
+        run.pending = 0; run.incident = QUIET;
+    }
     if (!run.pending) { market(); return; }
+    if (run.incident == TAIL) seizure_preview();
     cursor = 0;
     page = run.incident == FOUND ? BULLETIN : ENCOUNTER;
 }
@@ -56,6 +70,7 @@ static void begin(void) {
     quotes(); bw_store(); market();
 }
 static void finish(void) {
+    had_best = run.best_set; prior_best = run.best;
     run.score = worth();
     run.record = !run.best_set || run.score > run.best;
     if (run.record) { run.best = run.score; run.best_set = 1; }
@@ -78,12 +93,13 @@ static void arrive(uint8_t destination) {
     } else if (chance < 57) {
         run.incident = TAIL; run.pending = 1;
     } else if (chance < 66 && run.cap < 200) {
-        run.incident = TAILOR; run.pending = 1;
+        if (run.day < DAYS) { run.incident = TAILOR; run.pending = 1; }
     } else if (chance < 73 && !run.gun) {
-        run.incident = DEALER; run.pending = 1;
+        if (run.day < DAYS) { run.incident = DEALER; run.pending = 1; }
     } else if (chance < 84 && (space = run.cap - cargo()) != 0) {
         run.incident = FOUND; run.found_count = 2 + roll(5);
         if (run.found_count > space) run.found_count = space;
+        cost_add(run.special, run.found_count, 0);
         run.held[run.special] += run.found_count;
         /* Save the goods with the unread bulletin. Resuming only shows it. */
         run.pending = 1;
@@ -97,11 +113,23 @@ static void arrive(uint8_t destination) {
     show_stop();
     bw_store(); bw_sound(RIDE);
 }
-static void adjust(uint8_t k, uint16_t step) {
+static void adjust(uint8_t k, uint32_t step) {
     uint32_t by = k & (J_UP | J_DOWN) ? step : 1;
     if (k & J_SELECT) amount = amount == limit ? 1 : limit;
     else if (k & (J_UP | J_RIGHT)) amount = limit - amount < by ? limit : amount + by;
     else if (k & (J_DOWN | J_LEFT)) amount = amount <= by ? 1 : amount - by;
+}
+static void open_account(void) {
+    amount = limit;
+    cash_step = limit >= 100 ? 100 : limit >= 10 ? 10 : 1;
+    page = ACCOUNT;
+}
+static void adjust_cash(uint8_t k) {
+    if (k & J_LEFT) {
+        if (cash_step * 10 <= limit) cash_step *= 10;
+    } else if (k & J_RIGHT) {
+        if (cash_step > 1) cash_step /= 10;
+    } else adjust(k, cash_step);
 }
 static void pick(uint8_t k, uint8_t count) {
     if (k & J_UP) cursor = cursor ? cursor - 1 : count - 1;
@@ -114,8 +142,14 @@ static void open_order(void) {
     uint8_t free = run.cap - cargo();
     item = cursor;
     if (run.closed & (1u << item)) { say(CLOSED, REFUSE); return; }
-    if (selling) limit = run.held[item];
-    else {
+    if (selling) {
+        /* Don't promise proceeds that would be lost at the wallet cap. */
+        limit = run.held[item];
+        if (limit * run.price[item] > MONEY_LIMIT - run.cash) {
+            limit = (MONEY_LIMIT - run.cash) / run.price[item];
+            if (!limit) { say(WALLET_FULL, REFUSE); return; }
+        }
+    } else {
         limit = run.cash / run.price[item];
         if (limit > free) limit = free;
     }
@@ -126,8 +160,13 @@ static void open_order(void) {
 }
 static void trade(void) {
     uint32_t total = amount * run.price[item];
-    if (selling) { run.held[item] -= (uint8_t)amount; run.cash = plus(run.cash, total); }
-    else { run.held[item] += (uint8_t)amount; run.cash -= total; }
+    if (selling) {
+        cost_remove(item, (uint8_t)amount);
+        run.held[item] -= (uint8_t)amount; run.cash = plus(run.cash, total);
+    } else {
+        cost_add(item, (uint8_t)amount, run.price[item]);
+        run.held[item] += (uint8_t)amount; run.cash -= total;
+    }
     bw_store(); market(); say(selling ? SOLD : BOUGHT, ACCEPT);
 }
 static void encounter(void) {
@@ -140,8 +179,11 @@ static void encounter(void) {
             result = roll(100) < 78 ? WON_FIGHT : WOUNDED;
         } else {
             result = SEIZED;
-            for (uint8_t i = 0; i != GOODS; ++i) run.held[i] /= 2;
-            run.cash -= run.cash / 5;
+            for (uint8_t i = 0; i != GOODS; ++i) {
+                if (run.held[i]) cost_remove(i, forfeited(run.held[i]));
+                run.held[i] /= 2;
+            }
+            run.cash -= seized_cash;
         }
         if (result == WOUNDED) {
             uint8_t loss = 19 + roll(20);
@@ -174,7 +216,7 @@ static void ledger_action(void) {
         limit = 10000 - run.debt;
         if (limit > MONEY_LIMIT - run.cash) limit = MONEY_LIMIT - run.cash;
         if (!limit) { say(NO_FUNDS, REFUSE); return; }
-        amount = limit; page = ACCOUNT; return;
+        open_account(); return;
     }
     if (account == CLINIC) {
         if (run.health == 100) { say(FULL_HEALTH, REFUSE); return; }
@@ -187,7 +229,7 @@ static void ledger_action(void) {
     if (account == DEPOSIT && limit > MONEY_LIMIT-run.bank) limit = MONEY_LIMIT-run.bank;
     if (account == WITHDRAW && limit > MONEY_LIMIT-run.cash) limit = MONEY_LIMIT-run.cash;
     if (!limit) { say(account == WITHDRAW && !run.bank ? EMPTY_ACCOUNT : NO_FUNDS, REFUSE); return; }
-    amount = limit; page = ACCOUNT;
+    open_account();
 }
 static void transfer(void) {
     if (account == BORROW) { run.cash += amount; run.debt += amount; notice = BORROWED; }
@@ -277,7 +319,7 @@ static void input(uint8_t k) {
     case ACCOUNT:
         if (k & J_B) page = LEDGER;
         else if (k & J_A) transfer();
-        else adjust(k, 100);
+        else adjust_cash(k);
         break;
     case ENCOUNTER:
         notice = NONE;
@@ -295,7 +337,7 @@ static void input(uint8_t k) {
         if (k & J_B) page = guide_return;
         else if (k & J_LEFT) { if (guide_sheet) --guide_sheet; }
         else if (k & (J_RIGHT | J_A)) {
-            if (++guide_sheet == 3) page = guide_return;
+            if (++guide_sheet == 4) page = guide_return;
         }
         break;
     case SETTLE:
@@ -307,9 +349,17 @@ static void input(uint8_t k) {
         break;
     }
 }
+/* List navigation repeats. Mode switches and guide pages need a fresh press. */
+static uint8_t repeated_directions(uint8_t held) {
+    if (page == ORDER || page == MOVE_GOODS || page == ACCOUNT)
+        return held & (J_UP | J_DOWN | J_LEFT | J_RIGHT);
+    if (page == MARKET || page == LOCKER || page == SUBWAY || page == LEDGER || page == ENCOUNTER)
+        return held & (J_UP | J_DOWN);
+    return 0;
+}
 void bw_launch(SCRIPT_CTX *ctx) OLDCALL BANKED {
     uint8_t prev, held, press, repeat = 0;
-    ctx;
+    (void)ctx;
     bw_display_init(); bw_restore(); page = TITLE;
     bw_render(); bw_sound(INTRO_CHIME); prev = joypad();
     while (1) {
@@ -318,7 +368,7 @@ void bw_launch(SCRIPT_CTX *ctx) OLDCALL BANKED {
         if (held != prev) repeat = 18;
         else if (held & (J_UP | J_DOWN | J_LEFT | J_RIGHT)) {
             if (repeat) --repeat;
-            if (!repeat) { press |= held & 15; repeat = 5; }
+            if (!repeat) { press |= repeated_directions(held); repeat = 5; }
         }
         prev = held;
         if (press) { bw_sound(CLICK); input(press); bw_render(); }

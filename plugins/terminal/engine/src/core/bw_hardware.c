@@ -4,32 +4,37 @@
 #include <string.h>
 
 uint8_t bw_map[360], bw_attrs[360];
+static uint8_t skyline_base;
 
 /* Art bytes live in the caller's ROM bank. Keep this copier in fixed ROM. */
 void bw_picture(uint8_t y, uint8_t rows, uint8_t count, const uint8_t *patterns,
                 const uint8_t *map, const uint8_t *attrs, uint8_t reload) NONBANKED {
-    if (reload) {
-        VBK_REG = 1;
-        set_bkg_data(0, count, patterns);
-        VBK_REG = 0;
+    uint8_t *tiles = bw_map + 20u*y, *colors = bw_attrs + 20u*y;
+    if (rows == 18) {
+        /* Keep the title resident in bank 1 from the first frame onward. */
+        if (!(LCDC_REG & LCDCF_ON)) {
+            VBK_REG = VBK_BANK_1;
+            set_bkg_data(0, count, patterns);
+            VBK_REG = VBK_BANK_0;
+        }
+        memcpy(tiles, map, 360);
+        memcpy(colors, attrs, 360);
+        return;
     }
-    memcpy(bw_map + 20u*y, map, 20u*rows);
-    memcpy(bw_attrs + 20u*y, attrs, 20u*rows);
+
+    /* Bank 0 holds the font at 32..99. Stage the next 20x4 skyline
+       in the unused 78-tile slot, either 100..177 or 178..255. */
+    if (reload) {
+        skyline_base = skyline_base == 100 ? 178 : 100;
+        set_bkg_data(skyline_base, count, patterns);
+    }
+    for (uint8_t i = 0; i != 80; ++i) {
+        tiles[i] = (uint8_t)(map[i] + skyline_base);
+        colors[i] = attrs[i] & ~BKGF_BANK1;
+    }
 }
 
 #include "bw_font.inc"
-
-#define INK(r,g,b) RGB((r)>>3,(g)>>3,(b)>>3)
-static const palette_color_t inks[] = {
-    INK(16,24,40), INK(40,54,76), INK(62,81,92), INK(241,235,209),
-    INK(16,24,40), INK(38,60,77), INK(48,83,94), INK(112,202,186),
-    INK(248,191,103), INK(211,145,92), INK(170,120,80), INK(22,26,41),
-    INK(36,63,77), INK(47,83,94), INK(84,119,125), INK(219,238,211),
-    INK(17,24,43), INK(67,50,75), INK(214,92,74), INK(255,188,105),
-    INK(16,26,43), INK(36,80,101), INK(88,163,161), INK(213,227,181),
-    INK(22,26,48), INK(56,56,89), INK(153,96,122), INK(242,163,120),
-    INK(20,26,41), INK(58,83,99), INK(134,157,155), INK(244,234,196)
-};
 
 void bw_display_init(void) BANKED {
     /* The terminal owns its tilemap, scrolling and four sound channels. */
@@ -42,10 +47,23 @@ void bw_display_init(void) BANKED {
     SCX_REG = SCY_REG = 0;
     VBK_REG = 0;
     set_bkg_data(32, 68, font_tiles);
-    set_bkg_palette(0, 8, inks);
     NR52_REG = 0x80;
     NR50_REG = 0x66;
     NR51_REG = 0x22;
+}
+
+void bw_present(uint8_t art, uint8_t reload) BANKED {
+    /* Fill both planes of the hidden map before making it visible. */
+    uint8_t next = LCDC_REG ^ LCDCF_BG9C00;
+    uint8_t *back = next & LCDCF_BG9C00 ? _SCRN1 : _SCRN0;
+    VBK_REG = VBK_ATTRIBUTES;
+    set_tiles(0, 0, 20, 18, back, bw_attrs);
+    VBK_REG = VBK_TILES;
+    set_tiles(0, 0, 20, 18, back, bw_map);
+
+    if (next & LCDCF_ON) vsync();
+    if (reload) bw_palette(art);
+    LCDC_REG = next | LCDCF_ON;
 }
 
 static uint8_t notes_left, tick;

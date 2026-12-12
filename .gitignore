@@ -4,3 +4,4 @@ __pycache__/
 /save-states/
 /artifacts/
 /build/web/.codex-web-build.json
+/build/web-v1.2/.codex-web-build.json
