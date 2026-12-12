@@ -62,3 +62,7 @@ The indexed PNGs in `art/` are the editable pixel masters. Run `python3 tools/pa
 Edit the native palettes and skyline color regions in `bw_color.c`. The title occupies VRAM bank 1. Bank 0 holds the font and two 78-tile slots for the current and incoming skyline.
 
 Run `python3 tools/run_tests.py` with a C11 compiler to check trading, banking, controls, encounters, settlement and cartridge save migration. These tests run on the host. Use the compiled ROM to check display timing and input on an emulator or handheld.
+
+## License
+
+Blast Wars is licensed under the [MIT License](LICENSE). The bundled [binjgb emulator](build/web-v1.2/js/README.md#license) retains its own license notice.
